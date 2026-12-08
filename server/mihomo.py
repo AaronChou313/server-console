@@ -760,3 +760,123 @@ async def check(target: str):
         return {"ok": response.is_success or response.status_code == 401, "status": response.status_code}
     except httpx.RequestError:
         return {"ok": False, "status": None}
+
+
+SUB_STORE_BASE = os.getenv("SUB_STORE_BASE", "http://sub.ecs.aether.arpa/sub").rstrip("/")
+QUOTA_TTL = 1800
+_quota_cache = {"at": 0.0, "data": None}
+_quota_lock = asyncio.Lock()
+_KNOWN_ONETIME_TOTAL_GIB = {"nowjump": 400}
+_UNIT_MULT = {
+    "b": 1, "k": 1024, "kb": 1024, "kib": 1024,
+    "m": 1024 ** 2, "mb": 1024 ** 2, "mib": 1024 ** 2,
+    "g": 1024 ** 3, "gb": 1024 ** 3, "gib": 1024 ** 3,
+    "t": 1024 ** 4, "tb": 1024 ** 4, "tib": 1024 ** 4,
+}
+
+
+def _parse_size_bytes(num_str: str, unit_str: str) -> int:
+    return int(float(num_str) * _UNIT_MULT.get(unit_str.lower(), 1024 ** 3))
+
+
+async def _fetch_single_airport_quota(client: httpx.AsyncClient, sub: dict) -> dict:
+    sub_id = str(sub.get("name") or "")
+    display = str(sub.get("displayName") or sub_id).strip()
+    item = {
+        "id": sub_id,
+        "name": display,
+        "source": "unavailable",
+        "remaining_bytes": None,
+        "used_bytes": None,
+        "total_bytes": None,
+        "percent_remaining": None,
+        "expire_ts": None,
+        "expire_label": "",
+        "plan_hint": "",
+    }
+    # 1. Try standard Sub-Store /api/sub/flow/<id> (Subscription-Userinfo header)
+    try:
+        resp = await client.get(f"{SUB_STORE_BASE}/api/sub/flow/{quote(sub_id, safe='')}", timeout=12)
+        if resp.status_code == 200:
+            payload = resp.json()
+            data = payload.get("data") or {}
+            total = int(data.get("total") or 0)
+            usage = data.get("usage") or {}
+            used = int(usage.get("upload") or 0) + int(usage.get("download") or 0)
+            expires = int(data.get("expires") or 0) or None
+            if total > 0:
+                remaining = max(0, total - used)
+                item.update(
+                    source="header",
+                    total_bytes=total,
+                    used_bytes=used,
+                    remaining_bytes=remaining,
+                    percent_remaining=round(remaining / total * 100, 1),
+                    expire_ts=expires,
+                    expire_label=time.strftime("%Y-%m-%d", time.localtime(expires)) if expires else "长期有效",
+                    plan_hint="周期订阅" if expires else "流量包",
+                )
+                return item
+    except Exception:
+        pass
+
+    # 2. Fallback: parse info node names from downloaded ClashMeta YAML
+    try:
+        resp = await client.get(f"{SUB_STORE_BASE}/download/{quote(sub_id, safe='')}?target=ClashMeta", timeout=15)
+        if resp.status_code == 200:
+            doc = yaml.safe_load(resp.text) or {}
+            names = [str(p.get("name") or "") for p in (doc.get("proxies") or []) if isinstance(p, dict)]
+            rem_bytes = None
+            expire_label = ""
+            for n in names:
+                m_rem = re.search(r"剩余流量[:：\s]*([\d.]+)\s*(TiB|GiB|MiB|KiB|TB|GB|MB|KB|T|G|M|K)", n, re.I)
+                if m_rem and rem_bytes is None:
+                    rem_bytes = _parse_size_bytes(m_rem.group(1), m_rem.group(2))
+                m_exp = re.search(r"(?:套餐到期|到期时间|到期)[:：\s]*([^\s|,，]+)", n)
+                if m_exp and not expire_label:
+                    expire_label = m_exp.group(1).strip()
+            if rem_bytes is not None:
+                key = display.lower()
+                known_total_gib = next((v for k, v in _KNOWN_ONETIME_TOTAL_GIB.items() if k in key), None)
+                total_bytes = known_total_gib * (1024 ** 3) if known_total_gib and rem_bytes <= known_total_gib * (1024 ** 3) else None
+                used_bytes = max(0, total_bytes - rem_bytes) if total_bytes else None
+                pct = round(rem_bytes / total_bytes * 100, 1) if total_bytes else None
+                item.update(
+                    source="node_name",
+                    remaining_bytes=rem_bytes,
+                    total_bytes=total_bytes,
+                    used_bytes=used_bytes,
+                    percent_remaining=pct,
+                    expire_label=expire_label or "长期有效",
+                    plan_hint=f"一次性 {known_total_gib}G" if known_total_gib and ("长期" in (expire_label or "长期")) else "节点解析",
+                )
+    except Exception:
+        pass
+    return item
+
+
+@router.get("/airports/quota")
+async def airports_quota(refresh: bool = False):
+    now = time.time()
+    if not refresh and _quota_cache["data"] is not None and (now - _quota_cache["at"] < QUOTA_TTL):
+        return _quota_cache["data"]
+    async with _quota_lock:
+        now = time.time()
+        if not refresh and _quota_cache["data"] is not None and (now - _quota_cache["at"] < QUOTA_TTL):
+            return _quota_cache["data"]
+        items = []
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+                subs_resp = await client.get(f"{SUB_STORE_BASE}/api/subs")
+                subs = (subs_resp.json().get("data") or []) if subs_resp.status_code == 200 else []
+                tagged = [s for s in subs if "机场" in (s.get("tag") or [])]
+                targets = tagged or subs
+                if targets:
+                    items = list(await asyncio.gather(*[_fetch_single_airport_quota(client, s) for s in targets]))
+        except Exception:
+            if _quota_cache["data"] is not None:
+                return _quota_cache["data"]
+        result = {"updated_at": int(time.time()), "items": items}
+        _quota_cache["at"] = time.time()
+        _quota_cache["data"] = result
+        return result

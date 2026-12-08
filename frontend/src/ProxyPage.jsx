@@ -9,6 +9,54 @@ const sections = {profiles: '配置', nodes: '策略与节点', rules: '路由�
 const profilePath = id => '/profiles/' + encodeURIComponent(id)
 const date = time => time ? new Date(time * 1000).toLocaleString() : ''
 
+function AirportQuotaCard() {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(false)
+
+  async function load(force = false) {
+    setLoading(true)
+    try {
+      const res = await api('/mihomo/airports/quota' + (force ? '?refresh=1' : ''))
+      setData(res)
+    } catch {}
+    finally {setLoading(false)}
+  }
+
+  useEffect(() => {load(false)}, [])
+  const items = data?.items || []
+  if (!items.length && !loading) return null
+
+  return <section className="card">
+    <CardTitle icon={Activity} title="机场流量余量">
+      <div className="row-actions">
+        {data?.updated_at && <small className="quota-updated">更新于 {new Date(data.updated_at * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</small>}
+        <Button icon={RefreshCw} disabled={loading} onClick={() => load(true)}>{loading ? '刷新中…' : '刷新流量'}</Button>
+      </div>
+    </CardTitle>
+    <div className="quota-grid">
+      {items.map(item => {
+        const pct = typeof item.percent_remaining === 'number' ? item.percent_remaining : null
+        const tone = pct === null ? 'neutral' : pct <= 15 ? 'bad' : pct <= 35 ? 'warn' : 'good'
+        return <div className="quota-item" key={item.id}>
+          <div className="quota-head">
+            <strong>{item.name}</strong>
+            <Badge tone={tone}>{item.plan_hint || '订阅'}</Badge>
+          </div>
+          <div className="quota-main">
+            <span className="quota-rem mono">{item.remaining_bytes != null ? bytes(item.remaining_bytes) : '暂无数据'}</span>
+            {item.total_bytes != null && <small className="mono">/ {bytes(item.total_bytes)}</small>}
+          </div>
+          {pct !== null && <div className="quota-bar"><span className={'quota-fill ' + tone} style={{width: Math.max(2, Math.min(100, pct)) + '%'}}/></div>}
+          <div className="quota-foot">
+            <small>{item.expire_label ? '到期：' + item.expire_label : '—'}</small>
+            {pct !== null && <small className="mono">剩余 {pct}%</small>}
+          </div>
+        </div>
+      })}
+    </div>
+  </section>
+}
+
 function ProfileEditor({item, close, saved}) {
   const [name, setName] = useState(item?.name || '')
   const [text, setText] = useState('')
@@ -347,6 +395,7 @@ export default function ProxyPage() {
         <a className="text-link" href="https://github.com/MetaCubeX/mihomo/releases" target="_blank" rel="noreferrer">Mihomo 发行版</a>
       </Empty>}
     </section>}
+    <AirportQuotaCard/>
     {data?.available && <>
       <nav className="proxy-tabs" aria-label="Mihomo 功能">{Object.entries(sections).map(([key, label]) =>
         <button key={key} type="button" className={'button' + (section === key ? ' selected' : '')}

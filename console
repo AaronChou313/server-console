@@ -15,7 +15,8 @@ case "$(uname -s)" in
 esac
 launch_agent() {
   local result attempt
-  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  # The old process can take up to five seconds to exit after bootout.
+  for ((attempt = 0; attempt < 32; attempt++)); do
     if result="$(launchctl bootstrap "$domain" "$service_file" 2>&1)"; then return; fi
     sleep 0.25
   done
@@ -50,6 +51,9 @@ case "$command" in
   run)
     host="${SERVER_CONSOLE_HOST:-127.0.0.1}"
     port="${SERVER_CONSOLE_PORT:-9786}"
+    if [ -n "${SERVER_CONSOLE_HOSTS:-}" ]; then
+      exec "$python" -m server.serve --hosts "$SERVER_CONSOLE_HOSTS" --port "$port" "$@"
+    fi
     exec "$python" -m uvicorn server.main:app --host "$host" --port "$port" --ws-max-size 16777216 --timeout-graceful-shutdown 4 --no-access-log "$@"
     ;;
   install)
@@ -102,7 +106,7 @@ case "$command" in
 ./console password                 设置或更改本地管理员密码
 ./console generate-password        生成首次登录密码并保存到私有目录
 ./console run                      前台运行，默认 http://127.0.0.1:9786
-./console install [--host ADDRESS] [--port PORT]
+./console install [--host ADDRESS ...] [--port PORT]
                                    安装并启动当前用户的常驻服务
 ./console start|stop|restart|status|logs
                                    管理已安装的常驻服务

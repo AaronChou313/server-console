@@ -1,5 +1,5 @@
 import React, {useEffect, useId, useState} from 'react'
-import {Activity, ArrowDown, ArrowDownUp, ArrowRight, Clock3, Cpu, HardDrive, MemoryStick, Monitor, Network, SquareTerminal, Box, KeyRound, Sparkles} from 'lucide-react'
+import {Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Box, Cable, Clock3, Compass, Cpu, FolderCode, Monitor, Network, ShieldCheck, SquareTerminal} from 'lucide-react'
 import {bytes, uptime} from './api'
 import {Badge, CardTitle, ErrorNotice, PageTitle} from './ui'
 
@@ -10,28 +10,14 @@ function chartPoints(values, max, width, height) {
   ]).map(point => point.map(n => n.toFixed(1)).join(','))
 }
 
-function Sparkline({values, max = 100, color = 'blue'}) {
-  const points = chartPoints(values, max, 100, 31)
-  return <svg className={'sparkline ' + color} viewBox="0 0 100 38" aria-hidden="true">
-    {points.length > 1 && <><polygon points={points[0].split(',')[0] + ',35 ' + points.join(' ') + ' 100,35'}/><polyline points={points.join(' ')}/></>}
-  </svg>
+function StatCell({label, value, sub, bar}) {
+  return <div className="telemetry-cell">
+    <span className="telemetry-label">{label}</span>
+    <strong className="telemetry-value">{value}</strong>
+    <span className="telemetry-sub">{sub}</span>
+    {bar !== undefined && <div className="meter" aria-hidden="true"><i style={{transform: `scaleX(${Math.min(1, Math.max(0, bar / 100))})`}}/></div>}
+  </div>
 }
-
-function Metric({icon: Icon, name, value, detail, values, color, max, percent}) {
-  return <article className="card metric">
-    <div className="metric-label"><span className={'metric-icon ' + color}><Icon size={17}/></span>{name}</div>
-    <div className="metric-value">{value}</div>
-    <div className="metric-foot"><span>{detail}</span>{values && <Sparkline values={values} color={color} max={max}/>}</div>
-    {percent !== undefined && <div className="progress"><i style={{width: percent + '%'}}/></div>}
-  </article>
-}
-
-const shortcuts = [
-  [SquareTerminal, '终端', '连接 Zellij 会话', 'terminal'],
-  [Box, 'Docker', '查看容器与日志', 'docker'],
-  [KeyRound, 'SSH', '连接已配置的主机', 'ssh'],
-  [Sparkles, 'AI 工作台', '打开 Codex 工作区', 'codex'],
-]
 
 export default function Overview({data, error, go}) {
   const [samples, setSamples] = useState([])
@@ -40,57 +26,125 @@ export default function Overview({data, error, go}) {
   useEffect(() => {
     if (data) setSamples(items => [...items.slice(-39), data])
   }, [data])
+
   const cpu = samples.map(s => s.cpu), memory = samples.map(s => s.memory.percent)
   const down = samples.map(s => s.net.down), up = samples.map(s => s.net.up)
   const netMax = Math.max(1024, ...down, ...up)
   const lines = metric === 'usage' ? [cpu, memory] : [down, up]
-  const labels = metric === 'usage' ? ['CPU', '内存'] : ['接收', '发送']
+  const labels = metric === 'usage' ? ['CPU 负载', '内存占用'] : ['下行速率', '上行速率']
   const max = metric === 'usage' ? 100 : netMax
   const series = lines.map(values => chartPoints(values, max, 640, 180))
+
   return <div className="page overview">
     <PageTitle title="系统概览">
-      <Badge tone={error ? 'bad' : data ? 'good' : 'neutral'}>{error ? '采样中断' : data ? '实时更新 · 3 秒' : '正在连接'}</Badge>
+      <Badge tone={error ? 'bad' : data ? 'good' : 'neutral'}>
+        {error ? '采样中断' : data ? '实时遥测 · 3s' : '正在连接'}
+      </Badge>
     </PageTitle>
     <ErrorNotice>{error}</ErrorNotice>
-    <section className="metrics" aria-label="实时系统指标">
-      <Metric icon={Cpu} name="CPU 使用率" value={data ? data.cpu.toFixed(1) + '%' : '—'} detail={data ? data.cores + ' 逻辑核心' : '等待采样'} values={cpu} color="blue"/>
-      <Metric icon={MemoryStick} name="内存使用率" value={data ? data.memory.percent.toFixed(1) + '%' : '—'} detail={data ? bytes(data.memory.used) + ' / ' + bytes(data.memory.total) : '等待采样'} values={memory} color="blue"/>
-      <Metric icon={HardDrive} name="磁盘使用率" value={data ? data.disk.percent.toFixed(1) + '%' : '—'} detail={data ? bytes(data.disk.used) + ' / ' + bytes(data.disk.total) : '等待采样'} percent={data?.disk.percent ?? 0} color="slate"/>
-      <Metric icon={ArrowDownUp} name="网络流量" value={data ? <><ArrowDown size={20}/>{bytes(data.net.down)}<small>/s</small></> : '—'} detail={data ? '发送 ' + bytes(data.net.up) + '/s' : '等待采样'} values={down} color="blue" max={netMax}/>
+
+    <section className="card telemetry-strip" aria-label="实时主机指标">
+      <StatCell
+        label="处理器负载"
+        value={data ? data.cpu.toFixed(1) + '%' : '—'}
+        sub={data ? `${data.cores} 逻辑核心 · ${data.arch}` : '等待采样'}
+        bar={data?.cpu}
+      />
+      <StatCell
+        label="物理内存"
+        value={data ? data.memory.percent.toFixed(1) + '%' : '—'}
+        sub={data ? `${bytes(data.memory.used)} / ${bytes(data.memory.total)}` : '等待采样'}
+        bar={data?.memory.percent}
+      />
+      <StatCell
+        label="宗卷存储"
+        value={data ? data.disk.percent.toFixed(1) + '%' : '—'}
+        sub={data ? `已用 ${bytes(data.disk.used)} / ${bytes(data.disk.total)}` : '等待采样'}
+        bar={data?.disk.percent}
+      />
+      <StatCell
+        label="实时吞吐"
+        value={data ? <><ArrowDown size={16}/>{bytes(data.net.down)}<small>/s</small></> : '—'}
+        sub={data ? <span className="inline-rate"><ArrowUp size={13}/>上行 {bytes(data.net.up)}/s · 累计 ↓{bytes(data.net.rx)}</span> : '等待采样'}
+      />
     </section>
+
     <div className="overview-grid">
       <section className="card chart-panel">
-        <CardTitle icon={Activity} title="资源趋势">
-          <div className="segments"><button className={metric === 'usage' ? 'selected' : ''} onClick={() => setMetric('usage')}>CPU / 内存</button><button className={metric === 'network' ? 'selected' : ''} onClick={() => setMetric('network')}>网络</button></div>
+        <CardTitle icon={Activity} title="两分钟时序曲线">
+          <div className="segments">
+            <button className={metric === 'usage' ? 'selected' : ''} onClick={() => setMetric('usage')}>计算与内存</button>
+            <button className={metric === 'network' ? 'selected' : ''} onClick={() => setMetric('network')}>网络吞吐</button>
+          </div>
         </CardTitle>
-        <div className="legend"><span><i/>{labels[0]}</span><span><i/>{labels[1]}</span></div>
+        <div className="legend">
+          <span><i/>{labels[0]}</span>
+          <span><i/>{labels[1]}</span>
+        </div>
         <div className="chart">
-          <div className="axis-y">{[1, .75, .5, .25, 0].map(n => <span key={n}>{metric === 'usage' ? n * 100 + '%' : bytes(n * max, 0) + '/s'}</span>)}</div>
+          <div className="axis-y">
+            {[1, .75, .5, .25, 0].map(n => <span key={n}>{metric === 'usage' ? n * 100 + '%' : bytes(n * max, 0) + '/s'}</span>)}
+          </div>
           <div className="plot">
             <svg viewBox="0 0 640 180" preserveAspectRatio="none" role="img" aria-label={'最近两分钟的' + labels.join('和') + '趋势'}>
-              <defs><linearGradient id={gradient} x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stopColor="#4d7cff" stopOpacity=".18"/><stop offset="1" stopColor="#4d7cff" stopOpacity="0"/></linearGradient></defs>
+              <defs>
+                <linearGradient id={gradient} x2="0" y2="1" gradientUnits="objectBoundingBox">
+                  <stop stopColor="var(--accent)" stopOpacity=".16"/>
+                  <stop offset="1" stopColor="var(--accent)" stopOpacity="0"/>
+                </linearGradient>
+              </defs>
               {[0, 45, 90, 135, 180].map(y => <line key={y} x1="0" y1={y} x2="640" y2={y} className="grid-line"/>)}
               {series[0].length > 1 && <polygon fill={`url(#${gradient})`} points={series[0][0].split(',')[0] + ',180 ' + series[0].join(' ') + ' 640,180'}/>}
               {series.map((points, i) => <polyline key={i} points={points.join(' ')} className={'series s' + i} vectorEffect="non-scaling-stroke"/>)}
             </svg>
-            {samples.length < 2 && <span className="chart-wait">正在采样…</span>}
+            {samples.length < 2 && <span className="chart-wait">正在建立采样基线…</span>}
           </div>
-          <div className="axis-x"><span>2 分钟前</span><span>1 分钟前</span><span>现在</span></div>
+          <div className="axis-x"><span>-120s</span><span>-60s</span><span>现在</span></div>
         </div>
       </section>
+
       <section className="card host-panel">
-        <CardTitle icon={Monitor} title="主机详情"/>
-        <div className="host-identity"><span className="host-icon"><Monitor size={25}/></span><div><strong>{data?.hostname || '当前主机'}</strong><p>{data?.os || '读取系统信息'}</p></div></div>
+        <CardTitle icon={Monitor} title="节点身份与组网"/>
+        <div className="host-identity">
+          <span className="host-icon"><Monitor size={22}/></span>
+          <div>
+            <strong>{data?.hostname || 'mac-mini-beijing'}</strong>
+            <p>{data?.os || 'macOS'} · 内网算力与控制节点</p>
+          </div>
+        </div>
         <dl className="details">
-          <div><dt><Cpu size={15}/>架构</dt><dd>{data?.arch || '—'}</dd></div>
-          <div><dt><Network size={15}/>主机 IPv4</dt><dd>{data?.ip || '—'}</dd></div>
-          <div><dt><Clock3 size={15}/>运行时间</dt><dd>{uptime(data?.uptime)}</dd></div>
+          <div><dt><ShieldCheck size={15}/>主力组网 (Home-Mesh)</dt><dd className="mono">{data?.mesh_ip || '未接入'}</dd></div>
+          <div><dt><Network size={15}/>北京局域网 IPv4</dt><dd className="mono">{data?.ip || '—'}</dd></div>
+          <div><dt><Cpu size={15}/>芯片架构</dt><dd className="mono">{data?.arch || '—'}</dd></div>
+          <div><dt><Clock3 size={15}/>连续运行</dt><dd>{uptime(data?.uptime)}</dd></div>
         </dl>
-        <button className="text-link" onClick={() => go('network')}>查看网络状态 <ArrowRight size={15}/></button>
+        <div className="host-links">
+          <button className="text-link" onClick={() => go('network')}>查看三级组网拓扑 <ArrowRight size={14}/></button>
+        </div>
       </section>
     </div>
-    <section className="quick-section"><h2>快捷操作</h2><div className="shortcuts">{shortcuts.map(([Icon, title, description, page]) =>
-      <button className="card shortcut" key={page} onClick={() => go(page)}><span className="metric-icon slate"><Icon size={17}/></span><span><strong>{title}</strong><small>{description}</small></span><ArrowRight className="shortcut-arrow" size={16}/></button>
-    )}</div></section>
+
+    <section className="quick-bar" aria-label="常用工作流">
+      <button className="quick-action" onClick={() => go('terminal')}>
+        <SquareTerminal size={18}/>
+        <div><strong>持久终端</strong><small>Zellij · Codex · Antigravity</small></div>
+        <ArrowRight size={15}/>
+      </button>
+      <button className="quick-action" onClick={() => go('proxy')}>
+        <Cable size={18}/>
+        <div><strong>Mihomo 代理</strong><small>本机规则与出站节点控制</small></div>
+        <ArrowRight size={15}/>
+      </button>
+      <button className="quick-action" onClick={() => go('docker')}>
+        <Box size={18}/>
+        <div><strong>OrbStack 容器</strong><small>Sub-Store 与本地服务编排</small></div>
+        <ArrowRight size={15}/>
+      </button>
+      <a className="quick-action" href="http://home.arpa" target="_blank" rel="noreferrer">
+        <Compass size={18}/>
+        <div><strong>Sun-Panel 总台</strong><small>打开 Code-Server / DSH / NAS 等应用</small></div>
+        <ArrowUpRight size={15}/>
+      </a>
+    </section>
   </div>
 }

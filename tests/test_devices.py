@@ -28,6 +28,7 @@ class DeviceDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(devices, 'STATE', Path(tmp)), \
                 patch.object(devices, 'discovery', scanner), patch.object(devices, 'probe', side_effect=probe), \
+                patch.object(devices.host, 'easytier', return_value={'available': False, 'state': '未安装', 'peers': []}), \
                 patch.object(devices.host, 'tailnet', return_value=status), \
                 patch.object(scanner, 'lan', return_value=[{'source': 'lan', 'url': lan, 'name': 'Test host'}]):
             own_id = devices.instance_id()

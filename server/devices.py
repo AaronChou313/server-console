@@ -24,7 +24,8 @@ IDENTITY = "/api/identity"
 SERVICE = "_server-console._tcp.local."
 DEFAULT_PORT = 9786
 TAILNETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
-RANK = {"lan": 0, "tailscale": 1, "manual": 2}
+MESHNET = ipaddress.ip_network("10.88.1.0/24")
+RANK = {"mesh": 0, "lan": 1, "tailscale": 2, "manual": 3}
 MAX_DISCOVERED = 80
 MAX_MANUAL = 32
 
@@ -144,10 +145,12 @@ class Discovery:
             if not bound:
                 return
             configured = os.getenv("SERVER_CONSOLE_PORT", str(DEFAULT_PORT))
-            bind_ip, port = next((item for item in bound if str(item.port) == configured), bound[0])
-            actual = address_ip(bind_ip.split("%", 1)[0])
-            addresses = [str(ip) for _, ip, _ in networks if actual and
-                         (ip == actual or (actual.is_unspecified and actual.version == ip.version))]
+            selected = [item for item in bound if str(item.port) == configured] or bound[:1]
+            port = selected[0].port
+            actual = {address_ip(item.ip.split("%", 1)[0]) for item in selected}
+            addresses = sorted({str(ip) for _, ip, _ in networks if ip in actual or any(
+                address and address.is_unspecified and address.version == ip.version for address in actual
+            )})
             if addresses:
                 node_id = instance_id()
                 label = "sc-" + node_id.replace("-", "")
@@ -186,6 +189,13 @@ class Discovery:
                 if ip and any(ip in network for network in networks):
                     rows.append({"source": "lan", "url": origin_for(address, info.port), "name": name})
         return rows
+
+    async def mesh(self):
+        data = await asyncio.wait_for(host.easytier(), 3)
+        if not data.get("available") or data.get("state") != "Running":
+            return []
+        return [{"source": "mesh", "url": origin_for(peer["ipv4"], DEFAULT_PORT), "name": (peer["hostname"] or "")[:100]}
+                for peer in data.get("peers", []) if (ip := address_ip(peer.get("ipv4", ""))) and ip in MESHNET]
 
     async def tailnet(self):
         data = await asyncio.wait_for(host.tailnet(), 3)
@@ -231,8 +241,8 @@ class Discovery:
         async with self.scanning:
             if time.monotonic() - self.updated < 3:
                 return self.snapshot()
-            results = await asyncio.gather(self.lan(), self.tailnet(), return_exceptions=True)
-            if isinstance(results[1], Exception):
+            results = await asyncio.gather(self.mesh(), self.lan(), self.tailnet(), return_exceptions=True)
+            if isinstance(results[2], Exception):
                 self.tailscale = False
             automatic = {(row["source"], row["url"]): row for result in results if isinstance(result, list)
                          for row in result}

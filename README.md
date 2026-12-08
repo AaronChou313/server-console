@@ -70,6 +70,8 @@ curl -fsS http://127.0.0.1:9786/api/auth          # 应返回 JSON
 ./console install --host "$(tailscale ip -4)" --port 9786
 ```
 
+同时启用多个入口时，重复指定 `--host`，例如 `./console install --host 127.0.0.1 --host 192.168.1.50`。如果局域网地址变化，使用新地址重新执行安装命令。
+
 之后浏览器打开 `http://<host>:9786`。直连模式是明文 HTTP，且控制台登录等于服务器账户的 Shell，请只在可信网络使用。需要浏览器剪贴板、全屏等增强能力时，建议套一层 HTTPS 反向代理。
 
 ---
