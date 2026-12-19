@@ -1,5 +1,5 @@
 import React, {useEffect, useId, useState} from 'react'
-import {Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Box, Cable, Clock3, Compass, Cpu, FolderCode, Monitor, Network, ShieldCheck, SquareTerminal} from 'lucide-react'
+import {Activity, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Box, Clock3, Compass, Cpu, KeyRound, Monitor, Network, ShieldCheck, SquareTerminal} from 'lucide-react'
 import {bytes, uptime} from './api'
 import {Badge, CardTitle, ErrorNotice, PageTitle} from './ui'
 
@@ -130,21 +130,21 @@ export default function Overview({data, error, go}) {
         <div><strong>持久终端</strong><small>Zellij · Codex · Antigravity</small></div>
         <ArrowRight size={15}/>
       </button>
-      <button className="quick-action" onClick={() => go('proxy')}>
-        <Cable size={18}/>
-        <div><strong>Mihomo 代理</strong><small>本机规则与出站节点控制</small></div>
+      <button className="quick-action" onClick={() => go('ssh')}>
+        <KeyRound size={18}/>
+        <div><strong>SSH 主机</strong><small>内网节点快捷连接与密钥管理</small></div>
         <ArrowRight size={15}/>
       </button>
       <button className="quick-action" onClick={() => go('docker')}>
         <Box size={18}/>
-        <div><strong>OrbStack 容器</strong><small>Sub-Store 与本地服务编排</small></div>
+        <div><strong>容器管理</strong><small>Docker / OrbStack 容器状态与日志</small></div>
         <ArrowRight size={15}/>
       </button>
-      <a className="quick-action" href="http://home.arpa" target="_blank" rel="noreferrer">
+      {import.meta.env.VITE_HOME_URL && <a className="quick-action" href={import.meta.env.VITE_HOME_URL} target="_blank" rel="noreferrer">
         <Compass size={18}/>
-        <div><strong>Sun-Panel 总台</strong><small>打开 Code-Server / DSH / NAS 等应用</small></div>
+        <div><strong>应用主页</strong><small>打开独立应用与服务导航</small></div>
         <ArrowUpRight size={15}/>
-      </a>
+      </a>}
     </section>
   </div>
 }

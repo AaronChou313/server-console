@@ -793,6 +793,7 @@ async def _fetch_single_airport_quota(client: httpx.AsyncClient, sub: dict) -> d
         "expire_ts": None,
         "expire_label": "",
         "plan_hint": "",
+        "enabled": "机场" in (sub.get("tag") or []),
     }
     # 1. Try standard Sub-Store /api/sub/flow/<id> (Subscription-Userinfo header)
     try:
@@ -869,7 +870,7 @@ async def airports_quota(refresh: bool = False):
             async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
                 subs_resp = await client.get(f"{SUB_STORE_BASE}/api/subs")
                 subs = (subs_resp.json().get("data") or []) if subs_resp.status_code == 200 else []
-                tagged = [s for s in subs if "机场" in (s.get("tag") or [])]
+                tagged = [s for s in subs if any(t in (s.get("tag") or []) for t in ("机场", "监控"))]
                 targets = tagged or subs
                 if targets:
                     items = list(await asyncio.gather(*[_fetch_single_airport_quota(client, s) for s in targets]))

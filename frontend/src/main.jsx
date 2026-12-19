@@ -1,11 +1,10 @@
 import React, {lazy, Suspense, useEffect, useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowRight, ArrowUpRight, Box, Cable, Compass, FolderCode, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Moon, Network, Server, Settings, SquareTerminal, Sun, X} from 'lucide-react'
+import {ArrowRight, ArrowUpRight, Box, Compass, KeyRound, LayoutDashboard, LogOut, Menu, Monitor, Moon, Network, Server, Settings, SquareTerminal, Sun, X} from 'lucide-react'
 import {api, useResource} from './api'
 import {Badge, Button, CardTitle, ErrorNotice, Loading, Modal, PageTitle} from './ui'
 import Overview from './Overview'
 import DeviceSwitcher from './DeviceSwitcher'
-import ProxyPage from './ProxyPage'
 import {DockerPage, NetworkPage, SSHPage} from './Management'
 import './style.css'
 
@@ -15,7 +14,6 @@ const pages = {
   overview: [LayoutDashboard, '系统概览'],
   terminal: [SquareTerminal, 'Web 终端'],
   network: [Network, '组网与网络'],
-  proxy: [Cable, '代理引擎'],
   docker: [Box, '容器管理'],
   ssh: [KeyRound, 'SSH 主机'],
   settings: [Settings, '系统设置'],
@@ -156,15 +154,17 @@ function Dashboard({onLogout, theme, setTheme, dark}) {
       </div>
       <nav className="navigation" aria-label="主导航">
         <div className="nav-label">主机控制</div>
-        {['overview', 'terminal', 'network', 'proxy', 'docker', 'ssh'].map(navLink)}
-        <div className="nav-rule"/>
-        <div className="nav-label">独立站点</div>
-        <a className="nav-link external-link" href="http://home.arpa" target="_blank" rel="noreferrer">
-          <Compass size={17} strokeWidth={1.8}/><span>Sun-Panel 导航</span><ArrowUpRight size={14}/>
-        </a>
-        <a className="nav-link external-link" href="http://code.home.arpa" target="_blank" rel="noreferrer">
-          <FolderCode size={17} strokeWidth={1.8}/><span>Code-Server</span><ArrowUpRight size={14}/>
-        </a>
+        {['overview', 'terminal', 'network', 'docker', 'ssh'].map(navLink)}
+        {(import.meta.env.VITE_HOME_URL || import.meta.env.VITE_MIHOMO_URL) && <>
+          <div className="nav-rule"/>
+          <div className="nav-label">独立站点</div>
+          {import.meta.env.VITE_HOME_URL && <a className="nav-link external-link" href={import.meta.env.VITE_HOME_URL} target="_blank" rel="noreferrer">
+            <Compass size={17} strokeWidth={1.8}/><span>主页</span><ArrowUpRight size={14}/>
+          </a>}
+          {import.meta.env.VITE_MIHOMO_URL && <a className="nav-link external-link" href={import.meta.env.VITE_MIHOMO_URL} target="_blank" rel="noreferrer">
+            <Network size={17} strokeWidth={1.8}/><span>Mac Mihomo</span><ArrowUpRight size={14}/>
+          </a>}
+        </>}
       </nav>
       <div className="sidebar-bottom">
         {navLink('settings')}
@@ -201,7 +201,6 @@ function Dashboard({onLogout, theme, setTheme, dark}) {
       {page === 'docker' && <DockerPage openTerminal={openTerminal}/>}
       {page === 'ssh' && <SSHPage openTerminal={openTerminal}/>}
       {page === 'network' && <NetworkPage/>}
-      {page === 'proxy' && <ProxyPage/>}
       {page === 'settings' && <SettingsPage {...{theme, setTheme, font, setFont, fontFamily, setFontFamily, tools: tools.data}}/>}
     </main>
     {loggingOut && <Modal title="退出登录" onClose={() => setLoggingOut(false)}>

@@ -1,10 +1,10 @@
 # Server Console
 
-把一台 Mac 或 Linux 服务器变成浏览器工作台。一个 FastAPI 服务同时提供 React 前端、API 和 WebSocket，登录后即可在浏览器里使用终端、Docker、SSH、网络诊断、Mihomo 代理，以及 Codex 和 DeepSeek Harness。
+把一台 Mac 或 Linux 服务器变成浏览器工作台。一个 FastAPI 服务同时提供 React 前端、API 和 WebSocket，登录后即可在浏览器里使用终端、Docker、SSH、网络诊断和设备监控。Mihomo 独立运行，控制台不再加载其路由或管理内核。
 
 - **一个服务**：`./console` 负责安装、运行、常驻和更新。
 - **普通账户即可**：默认安装到当前用户目录，不需要 root；控制台继承该账户的文件权限和工具配置。
-- **按需扩展**：基础功能只依赖 Python、Node.js 和 Zellij；Docker、Tailscale、Codex、DSH、Mihomo 都可以后装。
+- **按需扩展**：基础功能只依赖 Python、Node.js 和 Zellij；Docker、Tailscale 和终端工具按需安装。
 
 > **第一次使用**：从「快速开始」开始；不想手敲命令，直接跳到「交给本机 Agent 部署」。
 
@@ -283,60 +283,13 @@ console.example.com {
 
 ## 可选组件
 
-### AI 工具（Codex / DeepSeek Harness）
+### 终端工具与独立站点
 
-```bash
-./console bootstrap --with-ai
-./console restart
-```
+在 Web 终端中按需运行 Codex 等已安装的命令行工具。需要为新进程设置代理时，先核实本机代理端口，再用 `SERVER_CONSOLE_TOOL_PROXY=http://127.0.0.1:7891 ./console install` 更新服务环境。已有会话不会自动改变。
 
-安装后打开「AI 工作台」即可使用。Codex 需要访问账号认证和模型端点：
+如需显示外部入口，在 `frontend/.env.production.local` 中设置 `VITE_HOME_URL` 和/或 `VITE_MIHOMO_URL`，执行 `./console build`。未设置的链接不显示。构建时这些地址会进入浏览器资源，请勿写入令牌或密码。
 
-```bash
-export PATH="$HOME/.local/share/server-console/node24/bin:$HOME/.local/bin:$PATH"
-codex login status
-codex login --device-auth
-```
-
-- `--device-auth` 适合远程/无头服务器，不需要浏览器回调；按提示在自己的电脑上打开链接、输入代码。
-- 如果账号未启用设备码认证，可用 `codex login --with-api-key` 从标准输入提供 API Key。
-- 需要代理时，在终端里显式设置 `HTTPS_PROXY` / `HTTP_PROXY`，或使用下面的 `SERVER_CONSOLE_TOOL_PROXY`。
-
-DSH 使用「DeepSeek Harness」提供的官方 Web 界面。首次使用可选以下方式。
-
-1. **API Key**。进入 DSH 的「设置 → 模型」，选择 DeepSeek 提供方，保存自己的 API Key。DSH 进程需要能访问该提供方的端点。
-2. **DeepSeek 账号**。在「登录与配置」中点击「准备账号登录」。按提示在打开浏览器的电脑上运行 SSH 转发命令，使用自己平时能登录服务器的 SSH 用户、IP、别名或跳板参数，然后打开临时回环地址。即使控制台本身经 SSH 转发到 localhost，也要使用这条单独的登录转发，因为 OAuth 回调必须到达 DSH 的原生端口。登录完成后点「刷新 DSH 实例」读取账户凭据。刷新会中断正在运行的 DSH 任务，请在任务结束后操作。
-
-临时登录页只监听服务器回环地址，约 15 分钟后关闭，也可提前点「结束登录」。正常使用时服务器凭据由 DSH 原生配置管理。[DeepSeek 账号登录限制](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/account/deepseek-account/README.md)
-
-### 为新建工具指定代理
-
-如果希望工作台新建的 Codex / DSH 进程自动继承本机 Mihomo：
-
-```bash
-SERVER_CONSOLE_TOOL_PROXY=http://127.0.0.1:17890 ./console install
-```
-
-它只影响之后新启动的工具进程，已有终端会话不受影响。先确认「网络代理」里的代理端口和运行状态。
-
-### Mihomo 网络代理
-
-```bash
-# 只安装内核
-./console install-mihomo
-
-# Linux：再安装可脱离控制台运行的独立后台
-./console install-mihomo-service
-
-# 或一步完成（Linux 会同时安装后台）
-./console bootstrap --with-mihomo
-```
-
-- 代理默认监听 `127.0.0.1:17890`（HTTP / SOCKS5），独立后台通过私有 Unix socket 管理。
-- 打开「网络代理 → 配置 → 导入配置」，可导入 Clash / Mihomo YAML、订阅链接、Base64 节点列表或常见纯节点订阅；转换后由 Mihomo 校验。
-- 订阅返回 HTTP 429 时是服务商限流，等一段时间或更换订阅链接，不要连续重试。
-- 配置引用 GEOIP / GEOSITE / 远程规则时，首次校验需要对应数据。无法访问 GitHub 时，预置 `country.mmdb`、`geoip.metadb`、`geosite.dat`，或改用可达的 `geox-url`。
-- Linux 独立服务的数据目录是 `~/.config/server-console/mihomo-service/`，网页直接启动的内核使用 `~/.config/server-console/mihomo/`。
+旧版 Linux 代理用户服务和 `./console mihomo status` 等维护命令保留兼容。控制台启动、退出和升级均不负责代理的生命周期。设备上的 FlClash 或独立 Mihomo Web 分别负责订阅、策略组、测速和连接管理。
 
 ### Docker / Tailscale
 
@@ -350,14 +303,10 @@ SERVER_CONSOLE_TOOL_PROXY=http://127.0.0.1:17890 ./console install
 | 模块 | 操作 |
 | --- | --- |
 | 概览 | 查看 CPU、内存、用户磁盘卷、网络速率与运行时间。每 3 秒采样，趋势保留在当前浏览器内存中。 |
-| 我的应用 | 自动发现本机监听并返回 HTML 的 Web 服务；点击直接打开，回环地址服务经控制台临时转发。 |
 | 终端 | 新建项目 Shell，或连接已有的 Zellij 会话。浏览器关闭、刷新和 WebSocket 重连都会保留服务器进程。 |
-| 代码编辑器 | 用 code-server 在浏览器打开主机目录，编辑并保存文件。 |
 | Docker | 查看 Engine、容器、CPU 和内存，启动、停止、重启、查看日志或进入容器。 |
 | SSH | 用系统 OpenSSH 发起连接。保存前在 `~/.ssh/config.server-console.bak` 留备份。 |
 | 网络 | 查看接口、连接、Tailscale Peer 和链路；支持 Ping、TCP、Tailscale Ping、Netcheck。 |
-| 网络代理 | 管理 Mihomo 内核、配置、订阅、节点测速、规则、连接和日志。 |
-| AI 工作台 | 在终端使用 Codex CLI，在 DSH 页面使用 DeepSeek Harness 官方 Web 界面。 |
 | 设置 | 在当前浏览器保存亮暗主题、终端字体与字号。 |
 
 ### 多设备发现与切换
@@ -379,42 +328,6 @@ SERVER_CONSOLE_TOOL_PROXY=http://127.0.0.1:17890 ./console install
 - 新建会话支持拖选后复制到浏览器所在设备。若网页写入剪贴板被限制，点击工具栏「复制选择」。旧会话或 TUI 捕获鼠标时，Windows/Linux 按住 `Shift`、Mac 按住 `Option` 再拖选。手机底部工具栏提供 Esc、Tab、方向键和常用 Ctrl 键。
 - 单文件上传上限 25 MiB，保存在 `~/.config/server-console/uploads/`。
 
-### 代码编辑器
-
-在需要编辑代码的主机安装 [code-server](https://coder.com/docs/code-server/install)。macOS 可以运行 `brew install code-server`，Linux 可使用官方安装器或下载安装包。将 `code-server` 放入控制台服务的 PATH（例如 `~/.local/bin`），也可用 `SERVER_CONSOLE_CODE_SERVER=/绝对路径/code-server` 安装控制台常驻服务。控制台首次打开目录时会启动编辑器，无需另启 code-server 服务。
-
-登录后进入「代码编辑器」，点击「浏览目录」选择主机上的目录，再点「打开编辑器」。文件由部署控制台的系统用户直接读写。编辑器占用整个浏览器页面，返回控制台可用浏览器后退。
-
-远程电脑和平板建议通过控制台的 HTTPS 域名访问。已有反向代理时，确保 `/editor/` 的 HTTP 请求和 WebSocket 都转发到控制台。iPad 可在 Safari 中打开，也可把编辑器添加到主屏幕。[code-server 的 iPad 使用说明](https://coder.com/docs/code-server/ipad)
-
-### 我的应用
-
-- 扫描本机监听的 TCP 端口，只列出返回 HTML 的 HTTP 服务；每 30 秒刷新，也可手动扫描。
-- 对外监听的服务显示「可直连」，用实际监听地址打开。
-- 控制台通过内网 IP 访问时，回环服务会临时开端口并原样转发，10 分钟无活动后关闭；临时端口沿用服务自身的登录机制。
-- 控制台通过 SSH 隧道访问时，回环服务会显示一条独立的 `ssh -N -L` 转发命令。
-- Server Console 自身和由它启动的 DSH 不会重复列出。
-
-### DeepSeek Harness
-
-打开页面会自动启动 `dsh web`，通过已登录的 `/dsh/` 代理转发 HTTP 和实时消息。DSH 需要支持 `--public-url` 和 `--trusted-host` 的版本；工具默认从服务 PATH 查找，在 macOS 上也识别 `/Applications/DeepSeek Harness.app` 随附的 CLI。
-
-### Mihomo
-
-打开「网络代理」可安装、更新、启动、停止和重启 Mihomo，导入多个 Clash / Mihomo YAML 或订阅，编辑、导出、更新和切换配置；在「策略与节点」切换节点和测速，「连接」「路由规则」「日志」用于排查。每台设备独立保存配置。
-
-Linux 独立后台可以在控制台离线时继续运行；无需启动网页时也可直接使用：
-
-```bash
-./console mihomo status|start|stop|restart|rules|logs
-```
-
-从 Mac 上已有的 Open Remote Hub 代理迁移时，由管理员执行：
-
-```bash
-sudo /usr/bin/python3 -I "$PWD/scripts/migrate_mihomo_macos.py"
-```
-
 ### 常驻服务
 
 ```bash
@@ -427,7 +340,7 @@ sudo /usr/bin/python3 -I "$PWD/scripts/migrate_mihomo_macos.py"
 
 - macOS：`~/Library/LaunchAgents/local.server-console.plist`，登录后启动。
 - Linux：`~/.config/systemd/user/server-console.service`，可配合 linger 在退出登录后保持。
-- 停止控制台或断开浏览器只结束附着客户端，Zellij 会保留现有工作；DSH 随控制台停止，但历史保留在用户目录。
+- 停止控制台或断开浏览器只结束附着客户端，Zellij 会保留现有工作。
 
 ---
 
@@ -450,10 +363,7 @@ sudo /usr/bin/python3 -I "$PWD/scripts/migrate_mihomo_macos.py"
 | 本机 9786 被占用 | `./console install --port 19786`，SSH 隧道改成 `-L 19786:127.0.0.1:19786` |
 | `git clone` 失败 | 本机打包 tar 或 `git bundle` 后 `scp` 上传；见「获取代码」 |
 | 缺少 `curl` / `tar` / `gzip` | 用系统包管理器安装；`bootstrap` 不会自动装系统包 |
-| 订阅下载失败或 HTTP 429 | 服务商限流或网络受限；换网络/等限流解除，或从能访问订阅的设备下载 YAML 后粘贴导入 |
-| 导入配置提示「Mihomo 校验超时」 | Linux 独立服务和网页启动的内核会预取检测到的 Geo 数据。检查 `geox-url`、`proxy-providers` 和 `rule-providers` 的实际可达性。macOS 系统 TUN 的 Geo 下载由独立内核负责 |
 | Codex 登录失败 | 用 `codex login --device-auth`；需要代理时先设置 `HTTPS_PROXY` / `HTTP_PROXY` |
-| DSH 登录弹窗一闪而过 | 用 API Key，或在「登录与配置」准备账号登录并通过单独的 SSH 隧道访问 DSH 原生端口 |
 | `./console logs` 没有输出 | 确认 `systemctl --user` 可用；root 部署且无独立 user journal 时可用 `journalctl _SYSTEMD_USER_UNIT=server-console.service -n 80 -f` |
 | 终端复制不了 | 旧会话可用 Shift（Mac 用 Option）拖选，再点工具栏「复制选择」。若浏览器限制写入，按弹窗提示手动复制 |
 
@@ -463,7 +373,7 @@ sudo /usr/bin/python3 -I "$PWD/scripts/migrate_mihomo_macos.py"
 
 ```text
 console              # 命令行入口：bootstrap/password/install/run/logs...
-server/              # FastAPI 后端（host/terminal/docker/ssh/apps/mihomo/dsh）
+server/              # FastAPI 后端（host/terminal/docker/ssh/devices）
 frontend/            # React + Vite 前端
 scripts/             # bootstrap.sh、Mihomo daemon、macOS 迁移脚本
 tests/               # 单元测试
@@ -482,7 +392,7 @@ tests/               # 单元测试
 npm run dev --prefix frontend
 ```
 
-打开 Vite 打印的本地地址。开发代理会转发 API、终端 WebSocket 和 DSH 请求。发布前执行 `npm run build --prefix frontend`，后端会直接提供 `frontend/dist/`。后端使用单个 worker，以保持认证状态和 DSH 进程在同一个服务实例中。
+打开 Vite 打印的本地地址。开发代理会转发 API 和终端 WebSocket 请求。发布前执行 `npm run build --prefix frontend`，后端会直接提供 `frontend/dist/`。后端使用单个 worker，以保持内存中的认证状态一致。
 
 运行订阅解析测试：
 

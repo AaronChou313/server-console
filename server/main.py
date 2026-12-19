@@ -1,4 +1,3 @@
-import asyncio
 import os
 import secrets
 import time
@@ -8,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import devices, docker, host, mihomo, mihomo_broker, ssh, terminal
+from . import devices, docker, host, ssh, terminal
 from .runtime import ROOT, binary, config, verify_password
 
 COOKIE = "sc_session"
@@ -36,13 +35,12 @@ def same_origin(connection):
 
 @asynccontextmanager
 async def lifespan(_):
-    await mihomo.restore()
     devices.discovery = devices.Discovery()
     devices.discovery.start()
     try:
         yield
     finally:
-        await asyncio.gather(mihomo.stop(), devices.discovery.stop())
+        await devices.discovery.stop()
 
 
 app = FastAPI(title="Server Console", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -78,7 +76,7 @@ class WebAccess:
 
 
 app.add_middleware(WebAccess)
-for module in [host, terminal, docker, ssh, mihomo, devices]:
+for module in [host, terminal, docker, ssh, devices]:
     app.include_router(module.router)
 
 
@@ -145,7 +143,6 @@ def tools():
         "codex": bool(binary("codex")),
         "agy": bool(binary("agy") or os.path.exists("/Applications/Antigravity.app")),
         "tailscale": bool(binary("tailscale")),
-        "mihomo": bool(mihomo.executable() or mihomo_broker.socket_path()),
     }
 
 
