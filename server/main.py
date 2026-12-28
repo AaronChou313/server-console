@@ -1,7 +1,10 @@
+import hashlib
+import hmac
 import os
 import secrets
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -12,19 +15,87 @@ from .runtime import ROOT, binary, config, verify_password
 
 COOKIE = "sc_session"
 TTL = 7 * 24 * 3600
+GATEWAY_MAX_SKEW = 60
 sessions = {}
 attempts = {}
 DIST = ROOT / "frontend/dist"
 
 
-def authenticated(connection):
+def _trusted_gateway_ips():
+    raw = os.getenv("SERVER_CONSOLE_TRUSTED_GATEWAY_IPS", "")
+    return {ip.strip() for ip in raw.split(",") if ip.strip()}
+
+
+def _trusted_gateway_secret():
+    path = os.getenv("SERVER_CONSOLE_TRUSTED_SECRET_FILE", "").strip()
+    if not path:
+        return ""
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def is_trusted_gateway_peer(connection):
+    peers = _trusted_gateway_ips()
+    if not peers or not connection.client:
+        return False
+    addr = connection.client.host or ""
+    if addr.startswith("::ffff:"):
+        addr = addr[7:]
+    return addr in peers
+
+
+def gateway_identity(connection):
+    if not is_trusted_gateway_peer(connection):
+        return None
+    secret = _trusted_gateway_secret()
+    if not secret:
+        return None
+    headers = connection.headers
+    user = headers.get("x-aether-user", "").strip()
+    role = headers.get("x-aether-role", "").strip()
+    device = headers.get("x-aether-device", "").strip()
+    ts_raw = headers.get("x-aether-auth-ts", "").strip()
+    sig = headers.get("x-aether-auth-sig", "").strip()
+    if not (user and role and device and ts_raw and sig):
+        return None
+    try:
+        ts = int(ts_raw)
+    except ValueError:
+        return None
+    if abs(time.time() - ts) > GATEWAY_MAX_SKEW:
+        return None
+    expected_host = (os.getenv("SERVER_CONSOLE_TRUSTED_HOST", "").strip() or headers.get("host", "").split(":", 1)[0]).strip().lower()
+    if not expected_host:
+        return None
+    payload = f"{expected_host}\n{user}\n{role}\n{device}\n{ts}".encode("utf-8")
+    expected_sig = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_sig, sig):
+        return None
+    return {"user": user, "role": role, "device": device}
+
+
+def auth_mode(connection):
     if os.getenv("SERVER_CONSOLE_NO_AUTH") == "1":
-        return True
-    return sessions.get(connection.cookies.get(COOKIE), 0) > time.monotonic()
+        return "no_auth"
+    if gateway_identity(connection):
+        return "gateway"
+    if sessions.get(connection.cookies.get(COOKIE), 0) > time.monotonic():
+        return "session"
+    return "none"
+
+
+def authenticated(connection):
+    return auth_mode(connection) != "none"
 
 
 def browser_origin(request):
     scheme = {"wss": "https", "ws": "http"}.get(request.url.scheme, request.url.scheme)
+    if is_trusted_gateway_peer(request):
+        forwarded = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+        if forwarded in ("https", "http"):
+            scheme = forwarded
     return f"{scheme}://{request.headers['host']}"
 
 
@@ -100,7 +171,15 @@ def prune_state():
 @app.get("/api/auth")
 def auth_status(request: Request):
     prune_state()
-    return {"authenticated": authenticated(request), "configured": bool(config().get("password_hash"))}
+    mode = auth_mode(request)
+    ident = gateway_identity(request) if mode == "gateway" else None
+    return {
+        "authenticated": mode != "none",
+        "configured": bool(config().get("password_hash")),
+        "mode": mode,
+        "user": ident["user"] if ident else "",
+        "device": ident["device"] if ident else "",
+    }
 
 
 @app.post("/api/login")

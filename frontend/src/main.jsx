@@ -97,7 +97,7 @@ function SettingsPage({theme, setTheme, font, setFont, fontFamily, setFontFamily
   </div>
 }
 
-function Dashboard({onLogout, theme, setTheme, dark}) {
+function Dashboard({onLogout, authMode, theme, setTheme, dark}) {
   const [page, setPage] = useState(readPage)
   const [mobileNav, setMobileNav] = useState(false)
   const [hidden, setHidden] = useState(false)
@@ -203,12 +203,14 @@ function Dashboard({onLogout, theme, setTheme, dark}) {
       {page === 'network' && <NetworkPage/>}
       {page === 'settings' && <SettingsPage {...{theme, setTheme, font, setFont, fontFamily, setFontFamily, tools: tools.data}}/>}
     </main>
-    {loggingOut && <Modal title="退出登录" onClose={() => setLoggingOut(false)}>
-      <p>持久 Zellij 终端会话将继续在后台运行。</p>
+    {loggingOut && <Modal title={authMode === 'gateway' ? '内网可信网关登录' : '退出登录'} onClose={() => setLoggingOut(false)}>
+      {authMode === 'gateway'
+        ? <p>当前经 Aether 可信内网免登录访问，无需单独退出。如需管理公网会话或撤销设备信任，请前往 Aether Home「设置」。</p>
+        : <p>持久 Zellij 终端会话将继续在后台运行。</p>}
       <ErrorNotice>{logoutError}</ErrorNotice>
       <div className="form-actions">
-        <Button onClick={() => setLoggingOut(false)}>取消</Button>
-        <Button variant="primary" onClick={logout}>退出登录</Button>
+        <Button onClick={() => setLoggingOut(false)}>{authMode === 'gateway' ? '知道了' : '取消'}</Button>
+        {authMode !== 'gateway' && <Button variant="primary" onClick={logout}>退出登录</Button>}
       </div>
     </Modal>}
   </div>
@@ -265,7 +267,7 @@ function App() {
     return () => window.removeEventListener('console-logout', logout)
   }, [])
   if (!resource.data) return <main className="login-screen"><div className="login-box"><Brand/>{resource.error ? <><ErrorNotice>{resource.error}</ErrorNotice><Button onClick={resource.reload}>重试</Button></> : <p role="status">正在连接主机…</p>}</div></main>
-  if (user ?? resource.data.authenticated) return <Dashboard onLogout={() => setUser(false)} {...{theme, setTheme, dark}}/>
+  if (user ?? resource.data.authenticated) return <Dashboard onLogout={() => setUser(false)} authMode={resource.data.mode || 'session'} {...{theme, setTheme, dark}}/>
   return <Login configured={resource.data.configured} done={() => setUser(true)}/>
 }
 
