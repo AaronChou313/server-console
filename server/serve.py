@@ -19,7 +19,7 @@ def main():
         parser.error("请填写具体的监听 IP")
 
     config = uvicorn.Config("server.main:app", port=args.port, ws_max_size=16777216,
-                            timeout_graceful_shutdown=4, access_log=False)
+                            timeout_graceful_shutdown=4, access_log=False, proxy_headers=False)
     logger = logging.getLogger("uvicorn.error")
     with ExitStack() as stack:
         listeners = []

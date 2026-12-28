@@ -54,7 +54,7 @@ case "$command" in
     if [ -n "${SERVER_CONSOLE_HOSTS:-}" ]; then
       exec "$python" -m server.serve --hosts "$SERVER_CONSOLE_HOSTS" --port "$port" "$@"
     fi
-    exec "$python" -m uvicorn server.main:app --host "$host" --port "$port" --ws-max-size 16777216 --timeout-graceful-shutdown 4 --no-access-log "$@"
+    exec "$python" -m uvicorn server.main:app --host "$host" --port "$port" --ws-max-size 16777216 --timeout-graceful-shutdown 4 --no-access-log --no-proxy-headers "$@"
     ;;
   install)
     if [ "$manager" = systemd ] && ! systemctl --user show-environment >/dev/null 2>&1; then
